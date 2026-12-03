@@ -17,7 +17,78 @@
       "mode": "view"
     }
   ],
-  "preferences": [],
+  "preferences": [
+    {
+      "name": "ghPath",
+      "type": "textfield",
+      "required": false,
+      "title": "GitHub CLI Path",
+      "description": "Absolute path to the gh executable used to query GitHub.",
+      "placeholder": "/usr/bin/gh",
+      "default": "/usr/bin/gh"
+    },
+    {
+      "name": "sortOrder",
+      "type": "dropdown",
+      "required": false,
+      "title": "Sort Order",
+      "description": "Order in which pull requests are listed.",
+      "default": "updated-desc",
+      "data": [
+        {
+          "title": "Recently Updated First",
+          "value": "updated-desc"
+        },
+        {
+          "title": "Least Recently Updated First",
+          "value": "updated-asc"
+        },
+        {
+          "title": "Newest First",
+          "value": "created-desc"
+        },
+        {
+          "title": "Oldest First",
+          "value": "created-asc"
+        }
+      ]
+    },
+    {
+      "name": "showDrafts",
+      "type": "checkbox",
+      "required": false,
+      "title": "Filters",
+      "label": "Show draft pull requests",
+      "description": "Include draft pull requests in the review queue.",
+      "default": true
+    },
+    {
+      "name": "directRequestsOnly",
+      "type": "checkbox",
+      "required": false,
+      "title": "",
+      "label": "Only direct review requests",
+      "description": "Hide pull requests where only a team you belong to was requested.",
+      "default": false
+    },
+    {
+      "name": "groupByRepository",
+      "type": "checkbox",
+      "required": false,
+      "title": "Display",
+      "label": "Group by repository",
+      "description": "Show one section per repository instead of a single list.",
+      "default": false
+    },
+    {
+      "name": "extraQualifiers",
+      "type": "textfield",
+      "required": false,
+      "title": "Extra Search Qualifiers",
+      "description": "Additional GitHub search qualifiers appended to the query, e.g. org:acme -author:app/dependabot",
+      "placeholder": "org:acme -author:app/dependabot"
+    }
+  ],
   "scripts": {
     "build": "vici build",
     "dev": "vici develop",

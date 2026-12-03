@@ -2,12 +2,15 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { getPreferences, type Preferences } from "./preferences";
+
 const execFileAsync = promisify(execFile);
 
 export interface PullRequest {
   number: number;
   title: string;
   url: string;
+  createdAt: string;
   updatedAt: string;
   isDraft: boolean;
   repository: { nameWithOwner: string };
@@ -42,7 +45,7 @@ async function graphql<T>(
     args.push("-F", `${name}=${value}`);
   }
 
-  const { stdout } = await execFileAsync("/usr/bin/gh", args, {
+  const { stdout } = await execFileAsync(getPreferences().ghPath, args, {
     maxBuffer: 10 * 1024 * 1024,
   });
 
@@ -67,6 +70,7 @@ const REVIEW_QUEUE_QUERY = `
           number
           title
           url
+          createdAt
           updatedAt
           isDraft
           additions
@@ -90,9 +94,27 @@ interface ReviewQueueResponse {
   };
 }
 
-export async function fetchPullRequests(): Promise<PullRequest[]> {
+export function buildSearchQuery(preferences: Preferences): string {
+  const qualifiers = [
+    "is:pr",
+    "is:open",
+    preferences.directRequestsOnly
+      ? "user-review-requested:@me"
+      : "review-requested:@me",
+    `sort:${preferences.sortOrder}`,
+  ];
+
+  if (!preferences.showDrafts) qualifiers.push("draft:false");
+  if (preferences.extraQualifiers) qualifiers.push(preferences.extraQualifiers);
+
+  return qualifiers.join(" ");
+}
+
+export async function fetchPullRequests(
+  preferences: Preferences,
+): Promise<PullRequest[]> {
   const data = await graphql<ReviewQueueResponse>(REVIEW_QUEUE_QUERY, {
-    search: "is:pr is:open review-requested:@me sort:updated-desc",
+    search: buildSearchQuery(preferences),
   });
 
   return data.search.nodes.filter(

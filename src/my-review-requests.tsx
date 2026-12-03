@@ -5,10 +5,11 @@ import {
   Detail,
   Icon,
   List,
+  openExtensionPreferences,
   showToast,
   Toast,
 } from "@vicinae/api";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   fetchPullRequests,
@@ -16,6 +17,7 @@ import {
   type PullRequest,
   type PullRequestDetails,
 } from "./github";
+import { getPreferences } from "./preferences";
 
 function relativeDate(value: string): string {
   const seconds = Math.max(
@@ -138,10 +140,83 @@ ${details.body || "*No description provided.*"}`
   );
 }
 
+function PullRequestItem({
+  pr,
+  dateField,
+  onRefresh,
+}: {
+  pr: PullRequest;
+  dateField: "createdAt" | "updatedAt";
+  onRefresh: () => void;
+}) {
+  return (
+    <List.Item
+      icon={pr.isDraft ? "pr_draft.svg" : "pr_open.svg"}
+      title={pr.title}
+      subtitle={`${pr.repository.nameWithOwner} · @${pr.author?.login ?? "unknown"}`}
+      keywords={[
+        pr.repository.nameWithOwner,
+        pr.author?.login ?? "",
+        String(pr.number),
+      ]}
+      accessories={[
+        { tag: { value: `+${pr.additions}`, color: "#3fb950" } },
+        { tag: { value: `−${pr.deletions}`, color: "#f85149" } },
+        { text: `${pr.changedFiles} files` },
+        { text: relativeDate(pr[dateField]) },
+      ]}
+      actions={
+        <ActionPanel>
+          <Action.Push
+            title="View Pull Request Details"
+            icon={Icon.Eye}
+            target={<PullRequestDetail pr={pr} />}
+          />
+          <Action.OpenInBrowser
+            title="Open on GitHub"
+            url={pr.url}
+          />
+          <Action
+            title="Refresh Review Requests"
+            icon={Icon.ArrowClockwise}
+            shortcut={{
+              modifiers: ["ctrl"],
+              key: "r",
+            }}
+            onAction={onRefresh}
+          />
+          <Action.CopyToClipboard
+            title="Copy PR URL"
+            shortcut={{
+              modifiers: ["ctrl"],
+              key: "c",
+            }}
+            content={pr.url}
+          />
+          <Action
+            title="Open Extension Preferences"
+            icon={Icon.Cog}
+            shortcut={{
+              modifiers: ["ctrl"],
+              key: ",",
+            }}
+            onAction={() => void openExtensionPreferences()}
+          />
+        </ActionPanel>
+      }
+    />
+  );
+}
+
+function pluralize(count: number): string {
+  return `${count} pull request${count === 1 ? "" : "s"}`;
+}
+
 /**
  * Main searchable PR list.
  */
 export default function ReviewQueue() {
+  const preferences = useMemo(() => getPreferences(), []);
   const [prs, setPrs] = useState<PullRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -149,7 +224,7 @@ export default function ReviewQueue() {
     setLoading(true);
 
     try {
-      const results = await fetchPullRequests();
+      const results = await fetchPullRequests(preferences);
       setPrs(results);
     } catch (error) {
       await showToast({
@@ -160,71 +235,55 @@ export default function ReviewQueue() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [preferences]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Map preserves insertion order, so repositories appear in the order of
+  // their first PR under the chosen sort.
+  const sections = useMemo(() => {
+    if (!preferences.groupByRepository) {
+      return [{ title: "Awaiting Your Review", prs }];
+    }
+
+    const byRepo = new Map<string, PullRequest[]>();
+    for (const pr of prs) {
+      const repo = pr.repository.nameWithOwner;
+      byRepo.set(repo, [...(byRepo.get(repo) ?? []), pr]);
+    }
+
+    return [...byRepo].map(([title, repoPrs]) => ({ title, prs: repoPrs }));
+  }, [prs, preferences.groupByRepository]);
+
+  const onRefresh = () => void refresh();
+  // Show the timestamp the list is sorted by.
+  const dateField = preferences.sortOrder.startsWith("created")
+    ? "createdAt"
+    : "updatedAt";
 
   return (
     <List
       isLoading={loading}
       searchBarPlaceholder="Search pull requests..."
     >
-      <List.Section
-        title="Awaiting Your Review"
-        subtitle={`${prs.length} pull requests`}
-      >
-        {prs.map((pr) => (
-          <List.Item
-            key={pr.url}
-            icon={pr.isDraft ? "pr_draft.svg" : "pr_open.svg"}
-            title={pr.title}
-            subtitle={`${pr.repository.nameWithOwner} · @${pr.author?.login ?? "unknown"}`}
-            keywords={[
-              pr.repository.nameWithOwner,
-              pr.author?.login ?? "",
-              String(pr.number),
-            ]}
-            accessories={[
-							{ tag: { value: `+${pr.additions}`, color: "#3fb950" } },
-							{ tag: { value: `−${pr.deletions}`, color: "#f85149" } },
-							{ text: `${pr.changedFiles} files` },
-							{ text: relativeDate(pr.updatedAt) },
-						]}
-            actions={
-              <ActionPanel>
-                <Action.Push
-                  title="View Pull Request Details"
-                  icon={Icon.Eye}
-                  target={<PullRequestDetail pr={pr} />}
-                />
-                <Action.OpenInBrowser
-                  title="Open on GitHub"
-                  url={pr.url}
-                />
-                <Action
-                  title="Refresh Review Requests"
-                  icon={Icon.ArrowClockwise}
-                  shortcut={{
-                    modifiers: ["ctrl"],
-                    key: "r",
-                  }}
-                  onAction={() => void refresh()}
-                />
-                <Action.CopyToClipboard
-                  title="Copy PR URL"
-									shortcut={{
-                    modifiers: ["ctrl"],
-                    key: "c",
-                  }}
-                  content={pr.url}
-                />
-              </ActionPanel>
-            }
-          />
-        ))}
-      </List.Section>
+      {sections.map((section) => (
+        <List.Section
+          key={section.title}
+          title={section.title}
+          subtitle={pluralize(section.prs.length)}
+        >
+          {section.prs.map((pr) => (
+            <PullRequestItem
+              key={pr.url}
+              pr={pr}
+              dateField={dateField}
+              onRefresh={onRefresh}
+            />
+          ))}
+        </List.Section>
+      ))}
     </List>
   );
 }
